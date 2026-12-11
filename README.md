@@ -56,7 +56,35 @@ JWT_EXPIRE=900          # expiration seconds
 JWT_RENEW=600           # auto-renew threshold seconds
 ```
 
-Also copy `./config/tokens.json.example` → `./config/tokens.json` to configure valid tokens and contexts.
+### 4. Auth tokens
+
+Valid tokens (and their contexts) can be configured in a JSON file, in environment variables, or both.
+
+**JSON file** – copy `./config/tokens.json.example` → `./config/tokens.json`:
+
+```json
+{
+  "adm": { "secret": "<secret>", "context": "general" }
+}
+```
+
+**Environment variables** – list the token names in `AUTH_TOKENS` and set one secret (and optionally a context) per token:
+
+```env
+AUTH_TOKENS=adm,my-app
+AUTH_TOKEN_ADM_SECRET=<secret>
+AUTH_TOKEN_ADM_CONTEXT=general
+AUTH_TOKEN_MY_APP_SECRET=<secret>   # context defaults to "general"
+```
+
+The variable name is `AUTH_TOKEN_` + the token name upper-cased, with any character outside `A-Z0-9` replaced by `_` (`my-app` → `AUTH_TOKEN_MY_APP_SECRET`).
+
+Rules:
+
+- Both sources are merged. If the same token exists in both, **the env value wins**.
+- The JSON file is optional when tokens come from env. A malformed JSON file is still an error.
+- A token listed in `AUTH_TOKENS` without its `_SECRET` is a configuration error.
+- Tokens are loaded on the first `/auth/generate` request; if no source provides any token, that request fails.
 
 ---
 

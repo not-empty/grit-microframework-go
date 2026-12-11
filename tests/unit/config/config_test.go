@@ -94,3 +94,11 @@ func TestGetEnvInt64(t *testing.T) {
 	require.Equal(t, int64(10), config.GetEnvInt64("INT_MISSING", 10))
 	require.Equal(t, int64(20), config.GetEnvInt64("INT_INVALID", 20))
 }
+
+func TestGetEnvList(t *testing.T) {
+	t.Setenv("LIST_TEST", " a, b ,,c ")
+	require.Equal(t, []string{"a", "b", "c"}, config.GetEnvList("LIST_TEST"))
+
+	t.Setenv("LIST_TEST", "")
+	require.Nil(t, config.GetEnvList("LIST_TEST"))
+}

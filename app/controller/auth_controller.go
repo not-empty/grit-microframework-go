@@ -2,9 +2,13 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/not-empty/grit-microframework-go/app/config"
@@ -20,11 +24,20 @@ type TokenConfig struct {
 	Context string `json:"context"`
 }
 
+const (
+	EnvTokensKey        = "AUTH_TOKENS"
+	EnvTokenPrefix      = "AUTH_TOKEN_"
+	DefaultTokenContext = "general"
+)
+
 type AuthController struct {
 	Config            map[string]TokenConfig
 	ConfigPath        string
 	JWTManagerFactory func(secret, context string, expire, renew int64) jwt_manager.Manager
 	GenerateOverride  func(w http.ResponseWriter, r *http.Request) error
+
+	loadOnce sync.Once
+	loadErr  error
 }
 
 func NewAuthController(configPath string) *AuthController {
@@ -32,39 +45,108 @@ func NewAuthController(configPath string) *AuthController {
 		configPath = "config/tokens.json"
 	}
 
-	ac := &AuthController{
+	return &AuthController{
 		Config:            make(map[string]TokenConfig),
 		ConfigPath:        configPath,
 		JWTManagerFactory: jwt_manager.NewJwtManager,
 	}
-	ac.LoadTokenConfig()
-	return ac
 }
 
 func (ac *AuthController) LoadTokenConfig() {
-	if len(ac.Config) > 0 {
-		return
+	if err := ac.loadTokens(); err != nil {
+		panic(err.Error())
 	}
+}
+
+func (ac *AuthController) ensureLoaded() error {
+	ac.loadOnce.Do(func() {
+		ac.loadErr = ac.loadTokens()
+	})
+	return ac.loadErr
+}
+
+func (ac *AuthController) loadTokens() error {
+	if len(ac.Config) > 0 {
+		return nil
+	}
+
+	tokens, err := ac.loadTokensFromFile()
+	if err != nil {
+		return err
+	}
+
+	envTokens, err := LoadTokensFromEnv()
+	if err != nil {
+		return err
+	}
+	for name, cfg := range envTokens {
+		tokens[name] = cfg
+	}
+
+	if len(tokens) == 0 {
+		return fmt.Errorf("No auth tokens configured: provide %s or set %s", ac.ConfigPath, EnvTokensKey)
+	}
+
+	ac.Config = tokens
+	return nil
+}
+
+func (ac *AuthController) loadTokensFromFile() (map[string]TokenConfig, error) {
+	tokens := make(map[string]TokenConfig)
 
 	path := ac.ConfigPath
 	if !filepath.IsAbs(path) {
 		root, err := helper.GetProjectRoot()
 		if err != nil {
-			panic("Could not find project root: " + err.Error())
+			return nil, fmt.Errorf("Could not find project root: %s", err.Error())
 		}
 		path = filepath.Join(root, path)
 	}
 
 	file, err := os.Open(path)
 	if err != nil {
-		panic("Could not open tokens config: " + err.Error())
+		if errors.Is(err, os.ErrNotExist) {
+			return tokens, nil
+		}
+		return nil, fmt.Errorf("Could not open tokens config: %s", err.Error())
 	}
 	defer file.Close()
 
-	err = json.NewDecoder(file).Decode(&ac.Config)
-	if err != nil {
-		panic("Could not decode tokens config: " + err.Error())
+	if err := json.NewDecoder(file).Decode(&tokens); err != nil {
+		return nil, fmt.Errorf("Could not decode tokens config: %s", err.Error())
 	}
+	return tokens, nil
+}
+
+func LoadTokensFromEnv() (map[string]TokenConfig, error) {
+	tokens := make(map[string]TokenConfig)
+
+	for _, name := range config.GetEnvList(EnvTokensKey) {
+		key := EnvTokenPrefix + TokenEnvName(name)
+
+		secret := os.Getenv(key + "_SECRET")
+		if secret == "" {
+			return nil, fmt.Errorf("Token %q is listed in %s but %s_SECRET is not set", name, EnvTokensKey, key)
+		}
+
+		tokens[name] = TokenConfig{
+			Secret:  secret,
+			Context: config.GetEnvStr(key+"_CONTEXT", DefaultTokenContext),
+		}
+	}
+	return tokens, nil
+}
+
+func TokenEnvName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
 }
 
 func (ac *AuthController) Generate(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +162,10 @@ func (ac *AuthController) Generate(w http.ResponseWriter, r *http.Request) {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				helper.JSONError(w, http.StatusBadRequest, "Invalid JSON", err)
 				return nil
+			}
+
+			if err := ac.ensureLoaded(); err != nil {
+				return err
 			}
 
 			cfg, ok := ac.Config[req.Token]

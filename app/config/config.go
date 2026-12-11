@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 )
 
 var AppConfig *Config
@@ -71,6 +72,22 @@ func GetEnvStr(key, defaultVal string) string {
 		return defaultVal
 	}
 	return val
+}
+
+// GetEnvList reads a comma-separated env var, trimming spaces and skipping empty items.
+func GetEnvList(key string) []string {
+	val := os.Getenv(key)
+	if val == "" {
+		return nil
+	}
+	var result []string
+	for _, item := range strings.Split(val, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			result = append(result, item)
+		}
+	}
+	return result
 }
 
 func GetEnvBool(key string, defaultVal bool) bool {
