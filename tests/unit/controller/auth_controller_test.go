@@ -19,6 +19,7 @@ import (
 	"github.com/not-empty/grit-microframework-go/app/config"
 	"github.com/not-empty/grit-microframework-go/app/controller"
 	"github.com/not-empty/grit-microframework-go/app/helper"
+	"github.com/not-empty/jwt-manager-go-lib"
 	"github.com/stretchr/testify/require"
 )
 
@@ -192,29 +193,142 @@ func TestLoadTokenConfig_DecodeError(t *testing.T) {
 	require.Contains(t, panicMessage, "Could not decode tokens config")
 }
 
-func TestLoadTokenConfig_FileOpenError(t *testing.T) {
+func TestLoadTokenConfig_NoSources_ShouldPanic(t *testing.T) {
 	setAppEnvToLocal()
+	t.Setenv("AUTH_TOKENS", "")
 	ac := &controller.AuthController{
 		Config:     make(map[string]controller.TokenConfig),
 		ConfigPath: "nonexistingfile.json",
+	}
+
+	require.PanicsWithValue(t,
+		"No auth tokens configured: provide nonexistingfile.json or set AUTH_TOKENS",
+		ac.LoadTokenConfig,
+	)
+}
+
+func TestLoadTokenConfig_FileOpenError(t *testing.T) {
+	setAppEnvToLocal()
+	tempDir := t.TempDir()
+	filePath := filepath.Join(tempDir, "file")
+	require.NoError(t, os.WriteFile(filePath, []byte("x"), 0644))
+
+	ac := &controller.AuthController{
+		Config:     make(map[string]controller.TokenConfig),
+		ConfigPath: filepath.Join(filePath, "tokens.json"),
 	}
 
 	var panicMessage string
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				if msg, ok := r.(string); ok {
-					panicMessage = msg
-				} else {
-					panicMessage = "panic not of type string"
-				}
+				panicMessage, _ = r.(string)
 			}
 		}()
 		ac.LoadTokenConfig()
 	}()
 
-	require.NotEmpty(t, panicMessage, "Expected panic due to missing config file")
-	require.Contains(t, panicMessage, "Could not open tokens config", "Panic message should indicate file open error")
+	require.Contains(t, panicMessage, "Could not open tokens config")
+}
+
+func TestLoadTokenConfig_EnvOnly(t *testing.T) {
+	setAppEnvToLocal()
+	t.Setenv("AUTH_TOKENS", "adm, my-app")
+	t.Setenv("AUTH_TOKEN_ADM_SECRET", "admsecret")
+	t.Setenv("AUTH_TOKEN_ADM_CONTEXT", "admin")
+	t.Setenv("AUTH_TOKEN_MY_APP_SECRET", "appsecret")
+
+	ac := &controller.AuthController{
+		Config:     make(map[string]controller.TokenConfig),
+		ConfigPath: filepath.Join(t.TempDir(), "missing.json"),
+	}
+	ac.LoadTokenConfig()
+
+	require.Equal(t, map[string]controller.TokenConfig{
+		"adm":    {Secret: "admsecret", Context: "admin"},
+		"my-app": {Secret: "appsecret", Context: "general"},
+	}, ac.Config)
+}
+
+func TestLoadTokenConfig_FileAndEnv_EnvOverrides(t *testing.T) {
+	setAppEnvToLocal()
+	configPath, teardown := setupTokenConfigFile(t,
+		`{"api": {"secret": "filesecret", "context": "FileApp"}, "other": {"secret": "othersecret", "context": "Other"}}`)
+	defer teardown()
+
+	t.Setenv("AUTH_TOKENS", "api,envonly")
+	t.Setenv("AUTH_TOKEN_API_SECRET", "envsecret")
+	t.Setenv("AUTH_TOKEN_API_CONTEXT", "EnvApp")
+	t.Setenv("AUTH_TOKEN_ENVONLY_SECRET", "envonlysecret")
+
+	ac := &controller.AuthController{
+		Config:     make(map[string]controller.TokenConfig),
+		ConfigPath: configPath,
+	}
+	ac.LoadTokenConfig()
+
+	require.Equal(t, map[string]controller.TokenConfig{
+		"api":     {Secret: "envsecret", Context: "EnvApp"},
+		"other":   {Secret: "othersecret", Context: "Other"},
+		"envonly": {Secret: "envonlysecret", Context: "general"},
+	}, ac.Config)
+}
+
+func TestLoadTokenConfig_EnvMissingSecret_ShouldPanic(t *testing.T) {
+	setAppEnvToLocal()
+	t.Setenv("AUTH_TOKENS", "adm")
+	t.Setenv("AUTH_TOKEN_ADM_SECRET", "")
+
+	ac := &controller.AuthController{
+		Config:     make(map[string]controller.TokenConfig),
+		ConfigPath: filepath.Join(t.TempDir(), "missing.json"),
+	}
+
+	require.PanicsWithValue(t,
+		`Token "adm" is listed in AUTH_TOKENS but AUTH_TOKEN_ADM_SECRET is not set`,
+		ac.LoadTokenConfig,
+	)
+}
+
+func TestTokenEnvName(t *testing.T) {
+	require.Equal(t, "ADM", controller.TokenEnvName("adm"))
+	require.Equal(t, "MY_APP_V2", controller.TokenEnvName("my-app.v2"))
+}
+
+func TestGenerate_SuccessWithEnvTokens(t *testing.T) {
+	setAppEnvToLocal()
+	t.Setenv("AUTH_TOKENS", "envapi")
+	t.Setenv("AUTH_TOKEN_ENVAPI_SECRET", "envsecret")
+
+	ctrl := controller.NewAuthController(filepath.Join(t.TempDir(), "missing.json"))
+	ctrl.JWTManagerFactory = func(secret, context string, expire, renew int64) jwt_manager.Manager {
+		return &fakeJwtManager{}
+	}
+
+	req := httptest.NewRequest("POST", "/auth/generate",
+		bytes.NewBufferString(`{"token": "envapi", "secret": "envsecret"}`))
+	rr := httptest.NewRecorder()
+
+	ctrl.Generate(rr, req)
+
+	require.Equal(t, http.StatusNoContent, rr.Code)
+	require.Equal(t, "fakeToken", rr.Header().Get("X-Token"))
+}
+
+func TestGenerate_NoTokensConfigured_ReturnsError(t *testing.T) {
+	setAppEnvToLocal()
+	t.Setenv("AUTH_TOKENS", "")
+
+	ctrl := controller.NewAuthController(filepath.Join(t.TempDir(), "missing.json"))
+
+	req := httptest.NewRequest("POST", "/auth/generate",
+		bytes.NewBufferString(`{"token": "api", "secret": "x"}`))
+	rr := httptest.NewRecorder()
+
+	ctrl.Generate(rr, req)
+
+	require.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.Contains(t, rr.Body.String(), "No auth tokens configured")
 }
 
 func TestNewAuthController_DefaultConfigPath(t *testing.T) {
