@@ -23,3 +23,7 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [debug, otlp_grpc/jaeger]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

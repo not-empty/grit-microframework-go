@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 )
 
 var AppConfig *Config
@@ -65,12 +66,51 @@ func LoadConfig() *Config {
 	return c
 }
 
+// ValidateSecurityConfig rejects deployable placeholder credentials when authentication is active.
+func ValidateSecurityConfig(c *Config) error {
+	if c == nil {
+		return fmt.Errorf("application config is not loaded")
+	}
+	if c.AppNoAuth || c.AppEnv == "local" || c.AppEnv == "test" {
+		return nil
+	}
+	if IsUnsafeSecret(c.JwtAppSecret) {
+		return fmt.Errorf("JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	}
+	return nil
+}
+
+// IsUnsafeSecret identifies empty and documentation-only credentials that must not secure an app.
+func IsUnsafeSecret(secret string) bool {
+	value := strings.TrimSpace(strings.ToLower(secret))
+	if value == "" || value == "secret" || value == "change-me" || value == "changeme" || value == "replace-me" {
+		return true
+	}
+	return strings.HasPrefix(value, "<") && strings.HasSuffix(value, ">")
+}
+
 func GetEnvStr(key, defaultVal string) string {
 	val := os.Getenv(key)
 	if val == "" {
 		return defaultVal
 	}
 	return val
+}
+
+// GetEnvList reads a comma-separated env var, trimming spaces and skipping empty items.
+func GetEnvList(key string) []string {
+	val := os.Getenv(key)
+	if val == "" {
+		return nil
+	}
+	var result []string
+	for _, item := range strings.Split(val, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			result = append(result, item)
+		}
+	}
+	return result
 }
 
 func GetEnvBool(key string, defaultVal bool) bool {

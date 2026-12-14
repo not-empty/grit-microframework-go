@@ -51,12 +51,42 @@ DB_PASS_TEST=password
 DB_PORT_TEST=3306
 DB_USER_TEST=user
 
-JWT_APP_SECRET=secret   # JWT signing secret
+JWT_APP_SECRET=<replace-with-a-strong-random-secret>
 JWT_EXPIRE=900          # expiration seconds
 JWT_RENEW=600           # auto-renew threshold seconds
 ```
 
-Also copy `./config/tokens.json.example` → `./config/tokens.json` to configure valid tokens and contexts.
+### 4. Auth tokens
+
+Valid tokens (and their contexts) can be configured in a JSON file, in environment variables, or both.
+
+**JSON file** – copy `./config/tokens.json.example` → `./config/tokens.json`:
+
+```json
+{
+  "adm": { "secret": "<secret>", "context": "general" }
+}
+```
+
+**Environment variables** – list the token names in `AUTH_TOKENS` and set one secret (and optionally a context) per token:
+
+```env
+AUTH_TOKENS=adm,my-app
+AUTH_TOKEN_ADM_SECRET=<secret>
+AUTH_TOKEN_ADM_CONTEXT=general
+AUTH_TOKEN_MY_APP_SECRET=<secret>   # context defaults to "general"
+```
+
+The variable name is `AUTH_TOKEN_` + the token name upper-cased, with any character outside `A-Z0-9` replaced by `_` (`my-app` → `AUTH_TOKEN_MY_APP_SECRET`). Token names must be unique after this normalization: for example, do not configure both `my-app` and `my_app`, because both use the same environment-variable name.
+
+Rules:
+
+- Both sources are merged. If the same token exists in both, **the env value wins**.
+- The JSON file is optional when tokens come from env. A malformed JSON file is still an error.
+- A token listed in `AUTH_TOKENS` without its `_SECRET` is a configuration error.
+- Empty or placeholder secrets and empty contexts are configuration errors.
+- When authentication is enabled, tokens are validated during application startup. With `APP_NO_AUTH=true`, they are loaded only if `/auth/generate` is used.
+- Replace every `<replace-with-...>` value before enabling authentication. Non-local environments reject the example JWT signing secret.
 
 ---
 
@@ -390,7 +420,31 @@ If you are using a REST API software like Insomnia or Postman you can import the
 
 ## OpenTelemetry Compatibility
 
-GRIT is compatible with OpenTelemetry instrumentation. HTTP request contexts
-are propagated through repository operations to `database/sql`, including raw
-queries. See [`docker-compose.otel.yml`](./docker-compose.otel.yml) for a
-reference configuration.
+OpenTelemetry is disabled by default. GRIT uses only the in-process Go SDK: it
+does not install or run an automatic-instrumentation agent. When disabled, GRIT
+does not create telemetry providers or exporters, start telemetry goroutines,
+wrap HTTP handlers, or instrument SQL connections.
+
+Enable it explicitly and point it at an OTLP/HTTP collector:
+
+```dotenv
+USE_OTEL=true
+OTEL_SERVICE_NAME=grit
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+```
+
+The opt-in SDK records bounded HTTP server spans, SQL statement spans without
+argument values, database-pool metrics, Go runtime metrics, and panic events.
+Health checks are excluded. A telemetry initialization failure is logged and
+does not prevent GRIT from starting.
+
+Run the optional local collector and Jaeger example with:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.otel.yml up
+```
+
+This starts `grit-opentelemetry` as the OTLP Collector and `grit-jaeger` as the
+trace backend and viewer. GRIT sends telemetry to the Collector through the
+internal `otel-collector` service hostname.

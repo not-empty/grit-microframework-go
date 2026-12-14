@@ -94,3 +94,36 @@ func TestGetEnvInt64(t *testing.T) {
 	require.Equal(t, int64(10), config.GetEnvInt64("INT_MISSING", 10))
 	require.Equal(t, int64(20), config.GetEnvInt64("INT_INVALID", 20))
 }
+
+func TestGetEnvList(t *testing.T) {
+	t.Setenv("LIST_TEST", " a, b ,,c ")
+	require.Equal(t, []string{"a", "b", "c"}, config.GetEnvList("LIST_TEST"))
+
+	t.Setenv("LIST_TEST", "")
+	require.Nil(t, config.GetEnvList("LIST_TEST"))
+}
+
+func TestValidateSecurityConfig(t *testing.T) {
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "strong-production-secret",
+	}))
+	require.EqualError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "secret",
+	}), "JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	require.EqualError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "<replace-with-a-secret>",
+	}), "JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "local", JwtAppSecret: "secret",
+	}))
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", AppNoAuth: true, JwtAppSecret: "secret",
+	}))
+}
+
+func TestIsUnsafeSecret(t *testing.T) {
+	for _, secret := range []string{"", "secret", "change-me", "<replace-me>"} {
+		require.True(t, config.IsUnsafeSecret(secret), secret)
+	}
+	require.False(t, config.IsUnsafeSecret("a-real-secret"))
+}

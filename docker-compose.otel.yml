@@ -3,7 +3,7 @@ services:
     command:
       - sh
       - -c
-      - go build -buildvcs=false -o /otel-bin/grit . && exec /otel-bin/grit
+      - go build -buildvcs=false -o /tmp/grit . && exec /tmp/grit
     environment:
       APP_ENV: local
       APP_LOG: "true"
@@ -17,11 +17,15 @@ services:
       DB_PASS: password
       DB_PORT: "3306"
       DB_USER: user
-    volumes:
-      - grit-otel-bin:/otel-bin
+      USE_OTEL: "true"
+      OTEL_SERVICE_NAME: grit
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
     depends_on:
       grit-mysql:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
 
   grit-mysql:
     healthcheck:
@@ -32,31 +36,9 @@ services:
     volumes:
       - ./cmd/sql/example.sql:/docker-entrypoint-initdb.d/001-example.sql:ro
 
-  otel-go-auto:
-    image: otel/autoinstrumentation-go:v0.24.0
-    container_name: grit-otel-go-auto
-    privileged: true
-    pid: host
-    environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_GO_AUTO_INCLUDE_DB_STATEMENT: "true"
-      OTEL_GO_AUTO_TARGET_EXE: /otel-bin/grit
-      OTEL_LOG_LEVEL: info
-      OTEL_PROPAGATORS: tracecontext,baggage
-      OTEL_SERVICE_NAME: grit
-    volumes:
-      - grit-otel-bin:/otel-bin:ro
-      - /proc:/host/proc
-    depends_on:
-      grit:
-        condition: service_started
-      otel-collector:
-        condition: service_started
-
   otel-collector:
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0
-    container_name: grit-otel-collector
+    container_name: grit-opentelemetry
     command: ["--config=/etc/otelcol-contrib/config.yml"]
     volumes:
       - ./ops/otel-collector.yml:/etc/otelcol-contrib/config.yml:ro
@@ -74,6 +56,3 @@ services:
       COLLECTOR_OTLP_ENABLED: "true"
     ports:
       - "16686:16686"
-
-volumes:
-  grit-otel-bin:
