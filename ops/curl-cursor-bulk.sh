@@ -4,7 +4,7 @@ set -euo pipefail
 BASE_URL="${BASE_URL:-http://localhost:8001}"
 AUTH_CONTEXT="${AUTH_CONTEXT:-general}"
 AUTH_TOKEN="${AUTH_TOKEN:-adm}"
-AUTH_SECRET="${AUTH_SECRET:-d22337700548a5aa91adbb353e8bcb9968e112c8b03c2077bb94228ec5954245fe7459a1bf39d4e3b9b90a8d60efd2a4c1875755d51ee74175d639579c026fb7}"
+AUTH_SECRET="${AUTH_SECRET:?Set AUTH_SECRET to a configured auth token secret}"
 
 # How many IDs to sample for bulk tests
 SAMPLE_SIZE="${SAMPLE_SIZE:-40}"

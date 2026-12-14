@@ -66,6 +66,29 @@ func LoadConfig() *Config {
 	return c
 }
 
+// ValidateSecurityConfig rejects deployable placeholder credentials when authentication is active.
+func ValidateSecurityConfig(c *Config) error {
+	if c == nil {
+		return fmt.Errorf("application config is not loaded")
+	}
+	if c.AppNoAuth || c.AppEnv == "local" || c.AppEnv == "test" {
+		return nil
+	}
+	if IsUnsafeSecret(c.JwtAppSecret) {
+		return fmt.Errorf("JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	}
+	return nil
+}
+
+// IsUnsafeSecret identifies empty and documentation-only credentials that must not secure an app.
+func IsUnsafeSecret(secret string) bool {
+	value := strings.TrimSpace(strings.ToLower(secret))
+	if value == "" || value == "secret" || value == "change-me" || value == "changeme" || value == "replace-me" {
+		return true
+	}
+	return strings.HasPrefix(value, "<") && strings.HasSuffix(value, ">")
+}
+
 func GetEnvStr(key, defaultVal string) string {
 	val := os.Getenv(key)
 	if val == "" {

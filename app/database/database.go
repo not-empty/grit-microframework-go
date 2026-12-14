@@ -6,6 +6,7 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/not-empty/grit-microframework-go/app/config"
+	"github.com/not-empty/grit-microframework-go/app/telemetry"
 )
 
 type DatabaseConfig struct {
@@ -18,7 +19,7 @@ type DatabaseConfig struct {
 	MaxIdle int
 }
 
-var SqlOpenFunc = sql.Open
+var SqlOpenFunc = telemetry.SQLOpen
 var DbPingFunc = func(db *sql.DB) error {
 	return db.Ping()
 }

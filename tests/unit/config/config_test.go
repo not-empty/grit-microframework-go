@@ -102,3 +102,28 @@ func TestGetEnvList(t *testing.T) {
 	t.Setenv("LIST_TEST", "")
 	require.Nil(t, config.GetEnvList("LIST_TEST"))
 }
+
+func TestValidateSecurityConfig(t *testing.T) {
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "strong-production-secret",
+	}))
+	require.EqualError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "secret",
+	}), "JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	require.EqualError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", JwtAppSecret: "<replace-with-a-secret>",
+	}), "JWT_APP_SECRET must be replaced with a non-placeholder secret")
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "local", JwtAppSecret: "secret",
+	}))
+	require.NoError(t, config.ValidateSecurityConfig(&config.Config{
+		AppEnv: "production", AppNoAuth: true, JwtAppSecret: "secret",
+	}))
+}
+
+func TestIsUnsafeSecret(t *testing.T) {
+	for _, secret := range []string{"", "secret", "change-me", "<replace-me>"} {
+		require.True(t, config.IsUnsafeSecret(secret), secret)
+	}
+	require.False(t, config.IsUnsafeSecret("a-real-secret"))
+}

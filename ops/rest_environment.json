@@ -34,7 +34,7 @@
 		},
 		{
 			"key": "SECRET",
-			"value": "d22337700548a5aa91adbb353e8bcb9968e112c8b03c2077bb94228ec5954245fe7459a1bf39d4e3b9b90a8d60efd2a4c1875755d51ee74175d639579c026fb7",
+			"value": "<set-a-configured-auth-token-secret>",
 			"type": "default",
 			"enabled": true
 		}

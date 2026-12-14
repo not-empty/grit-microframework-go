@@ -8,10 +8,11 @@ import (
 	"github.com/not-empty/grit-microframework-go/app/config"
 	"github.com/not-empty/grit-microframework-go/app/database"
 	"github.com/not-empty/grit-microframework-go/app/router"
+	route "github.com/not-empty/grit-microframework-go/app/router/routes"
+	"github.com/not-empty/grit-microframework-go/app/telemetry"
 
 	_ "github.com/not-empty/grit-microframework-go/app/router/domains"
 	_ "github.com/not-empty/grit-microframework-go/app/router/registry"
-	_ "github.com/not-empty/grit-microframework-go/app/router/routes"
 )
 
 func Bootstrap() {
@@ -20,6 +21,11 @@ func Bootstrap() {
 	}
 
 	config.LoadConfig()
+	if err := config.ValidateSecurityConfig(config.AppConfig); err != nil {
+		panic(err.Error())
+	}
+	route.ValidateAuthConfig()
+	telemetry.Init()
 
 	dbConfig := database.LoadDatabaseConfig()
 	db := database.Init(dbConfig)
@@ -30,5 +36,5 @@ func StartServer() {
 	port := config.AppConfig.AppPort
 
 	log.Printf("Server starting on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, http.DefaultServeMux))
+	log.Fatal(http.ListenAndServe(":"+port, telemetry.Handler(http.DefaultServeMux)))
 }

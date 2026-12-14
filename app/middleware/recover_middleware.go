@@ -7,12 +7,14 @@ import (
 	"runtime/debug"
 
 	"github.com/not-empty/grit-microframework-go/app/config"
+	"github.com/not-empty/grit-microframework-go/app/telemetry"
 )
 
 func RecoverMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				telemetry.RecordPanic(r.Context(), rec)
 				response := map[string]interface{}{
 					"error": "Internal Server Error",
 				}

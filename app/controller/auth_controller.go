@@ -53,7 +53,7 @@ func NewAuthController(configPath string) *AuthController {
 }
 
 func (ac *AuthController) LoadTokenConfig() {
-	if err := ac.loadTokens(); err != nil {
+	if err := ac.ensureLoaded(); err != nil {
 		panic(err.Error())
 	}
 }
@@ -67,7 +67,7 @@ func (ac *AuthController) ensureLoaded() error {
 
 func (ac *AuthController) loadTokens() error {
 	if len(ac.Config) > 0 {
-		return nil
+		return ValidateTokenConfig(ac.Config)
 	}
 
 	tokens, err := ac.loadTokensFromFile()
@@ -86,8 +86,26 @@ func (ac *AuthController) loadTokens() error {
 	if len(tokens) == 0 {
 		return fmt.Errorf("No auth tokens configured: provide %s or set %s", ac.ConfigPath, EnvTokensKey)
 	}
+	if err := ValidateTokenConfig(tokens); err != nil {
+		return err
+	}
 
 	ac.Config = tokens
+	return nil
+}
+
+func ValidateTokenConfig(tokens map[string]TokenConfig) error {
+	for name, token := range tokens {
+		if name == "" || strings.TrimSpace(name) != name {
+			return fmt.Errorf("Auth token names cannot be empty or have surrounding whitespace")
+		}
+		if config.IsUnsafeSecret(token.Secret) {
+			return fmt.Errorf("Auth token %q must have a non-placeholder secret", name)
+		}
+		if strings.TrimSpace(token.Context) == "" {
+			return fmt.Errorf("Auth token %q must have a context", name)
+		}
+	}
 	return nil
 }
 

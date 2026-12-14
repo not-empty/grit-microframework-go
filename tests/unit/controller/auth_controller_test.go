@@ -290,6 +290,46 @@ func TestLoadTokenConfig_EnvMissingSecret_ShouldPanic(t *testing.T) {
 	)
 }
 
+func TestLoadTokenConfig_RejectsInvalidMergedTokens(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		message string
+	}{
+		{
+			name:    "empty secret",
+			content: `{"api": {"secret": "", "context": "general"}}`,
+			message: `Auth token "api" must have a non-placeholder secret`,
+		},
+		{
+			name:    "placeholder secret",
+			content: `{"api": {"secret": "<replace-with-a-secret>", "context": "general"}}`,
+			message: `Auth token "api" must have a non-placeholder secret`,
+		},
+		{
+			name:    "empty context",
+			content: `{"api": {"secret": "real-secret", "context": ""}}`,
+			message: `Auth token "api" must have a context`,
+		},
+		{
+			name:    "surrounding name whitespace",
+			content: `{" api ": {"secret": "real-secret", "context": "general"}}`,
+			message: "Auth token names cannot be empty or have surrounding whitespace",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setAppEnvToLocal()
+			configPath, teardown := setupTokenConfigFile(t, tt.content)
+			defer teardown()
+			ctrl := controller.NewAuthController(configPath)
+
+			require.PanicsWithValue(t, tt.message, ctrl.LoadTokenConfig)
+		})
+	}
+}
+
 func TestTokenEnvName(t *testing.T) {
 	require.Equal(t, "ADM", controller.TokenEnvName("adm"))
 	require.Equal(t, "MY_APP_V2", controller.TokenEnvName("my-app.v2"))
